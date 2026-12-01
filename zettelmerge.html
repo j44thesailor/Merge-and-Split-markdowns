@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZettelMerge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: terminal-noir / cyber-academic — dry, precise, a lab terminal at 2am.
+   IDEA: a research terminal that seals a vault into one transmission and unpacks it again.
+   PICTURE: the user's ASCII sigil, cyan→violet phosphor, scanned by a slow beam; the working tool beside it.
+   COLOUR and TYPE: near-black navy + radial glows; electric cyan primary, violet secondary; JetBrains Mono throughout.
+   LAYOUT: header with mode tabs; sigil column left (moves below the tool on narrow screens); tool panels right. */
+:root{
+  color-scheme:dark;
+  --bg:#04050d;--panel:rgba(9,13,32,.74);--panel2:rgba(3,5,16,.82);
+  --line:rgba(96,140,255,.18);--line2:rgba(96,140,255,.32);
+  --ink:#d6ecff;--dim:#7d8bb3;--faint:#4a5578;
+  --cy:#22e5ff;--cy2:#7ff3ff;--vi:#a678ff;--vi2:#c9a6ff;
+  --ok:#3dffb4;--warn:#ffc65c;--err:#ff5c8a;
+  --mono:"JetBrains Mono",ui-monospace,"Cascadia Code",Consolas,"DejaVu Sans Mono",monospace;
+}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;min-height:100vh;color:var(--ink);font:14px/1.55 var(--mono);overflow-x:clip;
+  background:
+    radial-gradient(1100px 700px at 8% -12%,rgba(34,229,255,.13),transparent 62%),
+    radial-gradient(1000px 760px at 105% 112%,rgba(166,120,255,.17),transparent 60%),
+    radial-gradient(700px 480px at 55% 45%,rgba(40,58,170,.16),transparent 70%),
+    var(--bg);background-attachment:fixed}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(rgba(96,140,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(96,140,255,.05) 1px,transparent 1px);
+  background-size:32px 32px;-webkit-mask-image:radial-gradient(ellipse at 50% 30%,#000 30%,transparent 80%);mask-image:radial-gradient(ellipse at 50% 30%,#000 30%,transparent 80%)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px);mix-blend-mode:multiply}
+::selection{background:rgba(34,229,255,.28);color:#fff}
+button,input,textarea{font:inherit;color:inherit}
+a{color:var(--cy)}
+
+/* header */
+.top{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;
+  padding:12px max(3vw,16px);background:rgba(4,5,13,.78);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.brand h1{margin:0;font-size:20px;font-weight:800;letter-spacing:-.01em;color:#fff;text-shadow:0 0 18px rgba(34,229,255,.45)}
+.brand h1 b{color:var(--cy)}
+.brand .cur{display:inline-block;width:.55em;height:1.05em;background:var(--cy);vertical-align:-.15em;margin-left:2px;box-shadow:0 0 10px var(--cy);animation:blink 1.1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.brand small{color:var(--dim);font-size:12.5px}
+.tabs{display:flex;gap:6px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.tab{min-height:38px;padding:0 16px;border:0;border-radius:7px;background:none;color:var(--dim);font-weight:700;cursor:pointer;letter-spacing:.02em}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected=true]{background:linear-gradient(135deg,rgba(34,229,255,.2),rgba(166,120,255,.2));color:#fff;box-shadow:inset 0 0 0 1px rgba(34,229,255,.45),0 0 18px rgba(34,229,255,.15)}
+.tab .k{color:var(--faint);font-weight:400;margin-left:6px}
+
+/* layout */
+.wrap{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;max-width:1500px;margin:0 auto;padding:20px max(3vw,16px) 40px}
+.side{order:-1;display:flex;flex-direction:column;gap:16px;position:sticky;top:84px;align-self:start}
+.main{display:flex;flex-direction:column;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(6px);position:relative}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line)}
+.ph h2{margin:0;font-size:13px;font-weight:700;color:var(--cy2)}
+.ph h2::before{content:"// ";color:var(--faint)}
+.pb{padding:14px}
+
+/* sigil */
+.sigil{overflow:hidden;padding:14px 10px 10px}
+.artBox{position:relative;overflow:hidden;line-height:0}
+#art{display:inline-block;margin:0;font:400 4px/1.16 var(--mono);white-space:pre;
+  background:linear-gradient(172deg,#9dfbff 0%,var(--cy) 28%,#3d8bff 52%,var(--vi) 74%,#e09bff 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 5px rgba(34,229,255,.35)) drop-shadow(0 0 14px rgba(166,120,255,.22))}
+.beam{position:absolute;left:0;right:0;height:60px;top:-60px;pointer-events:none;
+  background:linear-gradient(180deg,transparent,rgba(34,229,255,.13) 70%,rgba(127,243,255,.38) 98%,transparent);animation:scan 6s linear infinite}
+@keyframes scan{to{top:100%}}
+.cap{display:flex;justify-content:space-between;color:var(--faint);font-size:12px;padding:8px 4px 0}
+.spec pre{margin:0;padding:12px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-size:12px;line-height:1.6;overflow-x:auto;color:var(--dim)}
+.spec .m{color:var(--cy)}.spec .v{color:var(--vi2)}
+.spec p{margin:10px 0 0;color:var(--dim);font-size:12.5px}
+
+/* controls */
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line2);background:rgba(10,16,40,.6);color:var(--ink);cursor:pointer;font-weight:500;font-size:13px;white-space:nowrap;transition:border-color .15s,box-shadow .15s,background .15s}
+.btn:hover{border-color:var(--cy);box-shadow:0 0 14px rgba(34,229,255,.18)}
+.btn.pri{background:linear-gradient(135deg,var(--cy),#4fb8ff);border-color:transparent;color:#021018;font-weight:700}
+.btn.pri:hover{box-shadow:0 0 22px rgba(34,229,255,.45)}
+.btn.vio{border-color:rgba(166,120,255,.5);color:var(--vi2)}
+.btn.vio:hover{border-color:var(--vi);box-shadow:0 0 14px rgba(166,120,255,.25)}
+.btn.ghost{border-color:transparent;background:none;color:var(--dim)}
+.btn.ghost:hover{color:var(--ink);border-color:var(--line2)}
+.btn.dng:hover{border-color:var(--err);color:var(--err);box-shadow:0 0 14px rgba(255,92,138,.2)}
+.btn:disabled{opacity:.35;pointer-events:none}
+.ib{width:32px;height:32px;display:inline-grid;place-items:center;border-radius:6px;border:1px solid transparent;background:none;color:var(--dim);cursor:pointer;font-size:14px;line-height:1}
+.ib:hover{color:var(--cy);border-color:var(--line2)}
+.ib.x:hover{color:var(--err);border-color:rgba(255,92,138,.4)}
+.ib:disabled{opacity:.2;pointer-events:none}
+:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.inp{min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);font-size:13px;width:100%}
+.inp:focus{outline:none;border-color:var(--cy);box-shadow:0 0 0 3px rgba(34,229,255,.14)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
+.seg button{min-height:40px;border:0;border-radius:6px;background:none;color:var(--dim);cursor:pointer;font-size:12.5px;padding:4px 8px}
+.seg button[aria-pressed=true]{background:rgba(34,229,255,.14);color:#fff;box-shadow:inset 0 0 0 1px rgba(34,229,255,.4)}
+.chk{display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:13px;color:var(--ink);padding:6px 0}
+.chk input{appearance:none;flex:none;width:18px;height:18px;margin:1px 0 0;border-radius:4px;border:1px solid var(--line2);background:var(--panel2);display:grid;place-items:center;cursor:pointer}
+.chk input:checked{background:var(--cy);border-color:var(--cy);box-shadow:0 0 10px rgba(34,229,255,.5)}
+.chk input:checked::after{content:"";width:9px;height:5px;border:2px solid #021018;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.chk small{display:block;color:var(--faint);font-size:12px}
+.lbl{font-size:12px;color:var(--dim);margin:0 0 6px}
+.opts{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr);gap:4px 20px}
+
+/* drop */
+.drop{border:2px dashed var(--line2);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;
+  min-height:clamp(200px,30vh,300px);padding:28px 20px;background:radial-gradient(ellipse at 50% 40%,rgba(34,229,255,.07),transparent 70%),rgba(6,10,28,.55);cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+.drop:hover,.drop:focus-visible,body.dragging .drop{border-color:var(--cy);box-shadow:inset 0 0 40px rgba(34,229,255,.1),0 0 24px rgba(34,229,255,.12)}
+.drop p{margin:0;color:var(--dim);max-width:62ch}
+.drop .dt{font-size:clamp(18px,2.2vw,24px);font-weight:800;color:#fff;text-shadow:0 0 18px rgba(34,229,255,.35)}
+.drop .row{justify-content:center;margin-top:6px}
+.glyph{font-size:clamp(26px,3.4vw,38px);font-weight:800;color:var(--cy);text-shadow:0 0 18px rgba(34,229,255,.7);line-height:1}
+.veil{position:fixed;inset:12px;z-index:45;display:none;place-items:center;text-align:center;pointer-events:none;border:2px dashed var(--cy);border-radius:18px;
+  background:radial-gradient(ellipse at 50% 50%,rgba(34,229,255,.12),transparent 65%),rgba(3,5,16,.84);backdrop-filter:blur(4px);box-shadow:inset 0 0 80px rgba(34,229,255,.15)}
+.veil b{display:block;margin-top:14px;font-size:clamp(22px,3.2vw,36px);color:#fff;text-shadow:0 0 24px rgba(34,229,255,.6)}
+.veil .glyph{font-size:clamp(40px,6vw,72px)}
+body.dragging .veil{display:grid}
+
+/* work grid */
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:16px}
+.list{max-height:min(58vh,620px);min-height:280px;overflow-y:auto;padding:6px}
+.it{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:6px;padding:5px 6px 5px 8px;border-radius:7px;border:1px solid transparent}
+.it:hover{background:rgba(34,229,255,.05);border-color:var(--line)}
+.it .n{color:var(--faint);font-size:12px;text-align:right}
+.it .p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.it .p i{font-style:normal;color:var(--faint)}
+.it .s{display:block;color:var(--faint);font-size:11.5px}
+.it .a{display:flex;gap:0}
+.it.sel{background:rgba(166,120,255,.12);border-color:rgba(166,120,255,.4)}
+.it.click{cursor:pointer;grid-template-columns:34px minmax(0,1fr)}
+.empty{display:grid;place-items:center;text-align:center;min-height:250px;color:var(--faint);padding:20px}
+.empty b{display:block;color:var(--dim);margin-bottom:4px}
+textarea.out{display:block;width:100%;min-height:min(58vh,620px);height:min(58vh,620px);resize:vertical;border:0;border-radius:0 0 12px 12px;padding:14px 16px;background:rgba(2,3,10,.55);color:#bfe9ff;font:12.5px/1.6 var(--mono);white-space:pre;overflow:auto;tab-size:4}
+textarea.out:focus{outline:none;box-shadow:inset 0 0 0 1px rgba(34,229,255,.35)}
+textarea.out::placeholder{color:var(--faint)}
+.bar{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:10px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--dim)}
+.bar b{color:var(--ink);font-weight:700}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:99px;font-size:12px;border:1px solid}
+.pill.ok{color:var(--ok);border-color:rgba(61,255,180,.35);background:rgba(61,255,180,.06)}
+.pill.warn{color:var(--warn);border-color:rgba(255,198,92,.35);background:rgba(255,198,92,.06)}
+.pill.err{color:var(--err);border-color:rgba(255,92,138,.4);background:rgba(255,92,138,.07)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}
+.acts .inp{flex:1 1 180px;width:auto}
+.warns{margin:0;padding:10px 14px 10px 32px;border-top:1px solid var(--line);color:var(--warn);font-size:12.5px}
+.warns:empty{display:none}
+pre.view{margin:0;padding:14px 16px;min-height:280px;max-height:min(58vh,620px);overflow:auto;background:rgba(2,3,10,.55);color:#e2d4ff;font:12.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.hidden{display:none!important}
+
+/* toast */
+#toasts{position:fixed;right:16px;bottom:16px;z-index:60;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 32px))}
+.toast{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:9px;background:rgba(8,12,30,.96);border:1px solid var(--line2);box-shadow:0 10px 30px rgba(0,0,0,.5),0 0 20px rgba(34,229,255,.1);font-size:13px;animation:tin .18s ease-out}
+.toast.err{border-color:rgba(255,92,138,.5)}
+.toast.err::before{content:"✗";color:var(--err)}
+.toast:not(.err)::before{content:"›";color:var(--cy);font-weight:800}
+.toast button{margin-left:auto;border:1px solid var(--cy);background:none;color:var(--cy);border-radius:6px;padding:4px 10px;cursor:pointer}
+@keyframes tin{from{opacity:0;transform:translateY(6px)}}
+footer{position:relative;z-index:1;text-align:center;color:var(--faint);font-size:12px;padding:0 16px 28px}
+footer b{color:var(--ok);font-weight:400}
+
+@media (max-width:1180px){.opts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.opts .styleBox{grid-column:1/-1}}
+@media (max-width:1000px){
+  .wrap{grid-template-columns:minmax(0,1fr)}
+  .side{position:static;order:2;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .grid2{grid-template-columns:minmax(0,1fr)}
+  .list{max-height:44vh}
+}
+@media (max-width:640px){
+  .side{grid-template-columns:minmax(0,1fr)}
+  .opts{grid-template-columns:minmax(0,1fr)}
+  .inp,.chk,.seg button{font-size:16px}
+  .btn{min-height:44px}
+  .ib{width:40px;height:40px}
+  .tabs{width:100%}.tab{flex:1}
+  .tab .k{display:none}
+}
+@media (prefers-reduced-motion:reduce){.beam{display:none}.brand .cur{animation:none}.toast{animation:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <h1>zettel<b>merge</b><span class="cur"></span></h1>
+    <small>vault → 1 file cho AI đọc → vault</small>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Chế độ">
+    <button class="tab" role="tab" id="tab-merge" aria-selected="true" aria-controls="merge">MERGE<span class="k">gộp</span></button>
+    <button class="tab" role="tab" id="tab-split" aria-selected="false" aria-controls="split">SPLIT<span class="k">tách</span></button>
+  </nav>
+</header>
+
+<div class="wrap">
+  <main class="main">
+    <!-- ===== MERGE ===== -->
+    <section id="merge" role="tabpanel" aria-labelledby="tab-merge" class="main">
+      <div class="drop big" id="drop" role="button" tabindex="0" aria-label="Chọn folder vault">
+        <div class="glyph" aria-hidden="true">[ ⇣ ]</div>
+        <p class="dt">Thả folder vault hoặc file .md vào đây</p>
+        <p>Bấm vào ô này để chọn folder. Subfolder giữ nguyên path, nội dung note không rời khỏi trình duyệt.</p>
+        <div class="row">
+          <button class="btn pri" id="pickFolder">+ Folder vault</button>
+          <button class="btn" id="pickFiles">+ File .md</button>
+        </div>
+      </div>
+      <input type="file" id="inFiles" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+      <input type="file" id="inFolder" webkitdirectory directory multiple hidden>
+
+      <div class="panel">
+        <div class="ph"><h2>format</h2><button class="btn ghost" id="resetOpts" style="min-height:30px;font-size:12px">reset</button></div>
+        <div class="pb opts">
+          <div class="styleBox">
+            <p class="lbl">Kiểu marker phân cách note</p>
+            <div class="seg" id="styleSeg">
+              <button data-style="xml" aria-pressed="true">&lt;note path="…"&gt;</button>
+              <button data-style="banner" aria-pressed="false">===== FILE =====</button>
+            </div>
+            <p class="lbl" style="margin-top:8px">XML tag là kiểu LLM đọc chuẩn nhất. Kiểu nào split ngược lại cũng được.</p>
+          </div>
+          <div>
+            <label class="chk"><input type="checkbox" id="oHeader" checked><span>Header cho AI<small>giải thích format ở đầu file</small></span></label>
+            <label class="chk"><input type="checkbox" id="oIndex" checked><span>Mục lục path<small>danh sách mọi note ở đầu file</small></span></label>
+          </div>
+          <div>
+            <label class="chk"><input type="checkbox" id="oHidden" checked><span>Bỏ folder ẩn<small>.obsidian, .trash, .git…</small></span></label>
+            <label class="chk"><input type="checkbox" id="oTxt"><span>Nhận cả .txt</span></label>
+            <label class="chk"><input type="checkbox" id="oFm"><span>Cắt YAML frontmatter<small>bỏ frontmatter chứa metadata</small></span></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="panel">
+          <div class="ph">
+            <h2>queue <span id="qCount" style="color:var(--dim)">0</span></h2>
+            <div class="row" style="gap:2px">
+              <button class="ib" id="sortAz" title="Sắp xếp path A → Z" aria-label="Sắp xếp A đến Z">A↓</button>
+              <button class="ib" id="sortZa" title="Sắp xếp path Z → A" aria-label="Sắp xếp Z đến A">Z↓</button>
+              <button class="btn ghost dng" id="clear" style="min-height:32px;font-size:12px">clear</button>
+            </div>
+          </div>
+          <div style="padding:10px 10px 0"><input class="inp" id="filter" placeholder="lọc theo path…" aria-label="Lọc note theo path"></div>
+          <div class="list" id="queue"></div>
+        </div>
+
+        <div class="panel">
+          <div class="ph"><h2>output</h2><span id="rt"></span></div>
+          <textarea class="out" id="out" readonly spellcheck="false" aria-label="File đã gộp" placeholder="&lt;note path=&quot;Folder/Tên note.md&quot;&gt;&#10;nội dung…&#10;&lt;/note&gt;"></textarea>
+          <div class="bar" id="stats"><span><b>0</b> note</span></div>
+          <div class="acts">
+            <input class="inp" id="outName" value="vault_merged.md" aria-label="Tên file output" spellcheck="false">
+            <button class="btn" id="copyOut" disabled>Copy</button>
+            <button class="btn pri" id="saveOut" disabled>Tải .md</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== SPLIT ===== -->
+    <section id="split" role="tabpanel" aria-labelledby="tab-split" class="main hidden">
+      <div class="drop big" id="drop2" role="button" tabindex="0" aria-label="Chọn file tổng">
+        <div class="glyph" aria-hidden="true">[ ⇡ ]</div>
+        <p class="dt">Thả file tổng (.md) vào đây</p>
+        <p>Hoặc bấm vào ô này để chọn file, hay dán text vào ô input bên dưới. Nhận cả 2 kiểu marker, kể cả khi AI đã sửa nội dung bên trong.</p>
+        <div class="row">
+          <button class="btn pri" id="pickMerged">Mở file tổng</button>
+          <button class="btn vio" id="fromMerge">Lấy output bên MERGE</button>
+          <button class="btn ghost" id="clearSplit">Xoá</button>
+        </div>
+      </div>
+      <input type="file" id="inMerged" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden>
+
+      <div class="grid2">
+        <div class="panel">
+          <div class="ph"><h2>input</h2><span id="spMeta" style="color:var(--dim);font-size:12px"></span></div>
+          <textarea class="out" id="spIn" spellcheck="false" aria-label="File tổng cần tách" placeholder="Dán file tổng vào đây…"></textarea>
+          <div class="bar" id="spStats"><span>chưa có gì để tách</span></div>
+          <ul class="warns" id="spWarn"></ul>
+        </div>
+
+        <div class="panel">
+          <div class="ph"><h2>notes <span id="spCount" style="color:var(--dim)">0</span></h2>
+            <button class="btn pri" id="saveZip" disabled>Tải .zip (giữ folder)</button>
+          </div>
+          <div class="list" id="spList" style="max-height:30vh;min-height:140px"></div>
+          <div class="ph" style="border-top:1px solid var(--line)"><h2 id="spSelName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%">preview</h2>
+            <div class="row"><button class="btn" id="copyNote" disabled>Copy note</button><button class="btn" id="saveNote" disabled>Tải note</button></div>
+          </div>
+          <pre class="view" id="spView"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <aside class="side">
+    <div class="panel sigil">
+      <div class="artBox" id="artBox"><pre id="art" aria-hidden="true">                                                                            .i:.
+                                                                           .i::::i.
+                                                                          ii::::::ii.
+                                                                          ii::::::::ii.
+                                                                         iii::::::::::ii-.
+                                                                         iiiiii:::::::::ii.
+                                                                         iiiiiiiii::::::II::.
+                                                                         IIiiIII::::::::I$:II.
+                                                                         $IIII::::::::::i$::iI.
+                                                                        .$II:::::::::::::'$:iii.
+                                                                        $I:::::::::::::i:i$::iii.
+                                                                      .$:::::::::::::::i::i::iiii.
+                        ...                                         .$ii:::::::::::::::ii:i!:iiiii.
+                     .iiiiiiiii...._                                $iiii::::::::::::::iiii!::iiii;
+                    !::::::iiiiiiiii$$$b........_                 .$$iiiii:::::::::::::iiii!::iiiii;
+                   .%%::::::::::iiii!iiiiiiiiiiiiii._             $$!!!iiiiii::::::::i::iii$::iiiiii!
+                  iIIIii:::::::::::ii!iiiiiiiiiiiiiiii$.        .$$$iiiii:::::::::::iii:ii!$::ii:iii;
+                  ii:IIii::::::::::::ii!:::::::::::::ii$iii..$$$iiiiii:::::::::::::iiii::iI$::ii::iii;
+                  iiiIIIi:::::::::::::::!!ii:::::::::::!iii$$:::::iiii::::::::::::iiii!::ii$:::ii::iii!
+                  'iiiII::::::::::::::::::!iii::::::ii!!!!!i$::::::::::::::::::::iiiii$$ii$::::iii::ii;
+                    'iii:::::::::::::iiiiii!!!!:::::::iii!!!!$$::::::::::::::ii::iiiii$$I$$ii:::ii::'ii!
+                      'ii::::::::::::::::iiiii!!!!II::::ii!;!!!$$i1111iiii::::iiiiiiii$$$$iii:::iii::ii;
+                        ii:::::::::::::::::::iiiiiiIIIIIIiiiiii::IIII:::::iii:::iiiiii$$!Iiiiii::iii::ii;
+                         ''i:::::ii:::::::::::::iiiiiiiiIIIiii::::::!IIIIII$$!i:iiiiii$$!IIiiiii::iii:iii!
+                           'ii:::iii::::::::::::::iiiIiiiiIiii:::::::'!!!!!!!$$iiiiiii$  'IIIiii:::ii:::i!
+                            'iiiii$i:::::::::::::::::iIIIiiiiii:::::::!!!!!!!!$$$iiiii$    \III::::iii::ii.
+                              'iii$$::::::::::::::::::::iIIIIiii::::::::!!!!!!!!!$III$$     \IIII:::ii::iii.
+                     ...!!!!!!!!$$$$$b::::::::::::::::::::iiiI:::::::::!!!!!!!!!!!$II$$      \IIII::iii::iii.
+                  .!!!!!!!!!!!!!!!!!!$$:::::::I::ii:::::::::iiii::::::::!!!!!!!!!!!$II$.      \IIi::iii::iii!
+                .!!::::::::::!!!!!!!!!$:::::IIiiiiii::::::::::iii:::::::::::::!!!!!!$$$$       \ii:::ii::iiii.
+               :!::::::::::::!!!!!!!!!$$$$$IIiiii&amp;&amp;ii::::::::::::::::::::::::::::!!!!$$$.       \ii::::::iiii!
+              :::::::::::::::!!!!:::!$$iiiiiiii&amp;&amp;iii:::::::::::::::::::::::::::::!!!!!!!ii.      \ii:::::iiiii.
+              ::::::::::::::!!!:::::!i$iiiiiii&amp;iiii:::::::::::::::::::!!iiii:::::::::!!!!ii!      \ii::::ii:ii;
+              ::::::::::::::::::::::!i$$iiiii&amp;iiiiiiiiiii:::::::::::::jjjiiii:::::::::::!ii$$.    'ii!:::ii:iiii.
+              ':::::::::::::::::::::iii:$iiii&amp;iiiiiiiiiiiii:::::::::::JJjjiiii::::::::::!!!!$$.    ii!;:::::iiiii
+               '::::::::::::::::::::ii:d$ii&amp;&amp;iii$$$$iiiii:::::::::::::::JJjjii::::::::::!!!ii$$    iii:!::::iiiii.
+               .:::::::::::::::::::::::$::&amp;$$' 'iiii$ii$$$::::::iiiii:::::J!iiii::::::::!!!ii!$     ii:!!:::iiiiii
+               :::::::::::d$$$$$$$$!::|::::$     'iii$$iii$$$::::iiiiiiiii!i!!iii:::::::!!!!!!$     ii::::::iiiiii
+               '::::::::::$$$P  .$$:::|:!:d$           'iiiii$$$$$iiiiiiiii!i!!!ii:::::::!!!!!$     ii::::::iiiiII
+                 '"$$$b::::$$! .$$::$$|:::$P             ''iiiiiiiiiiiiiiiii!i!!!!!:::::::!!!!$     ii::::::iiiIii
+                    "$$b::::$$$$::::$$$$::$'                  ''"$$$$$$$$$$$$$$!::::::::::!!!!$     ii::::::iiiIii
+                     "$$:::::::::::::$$:::$                                   '$$::::::::::!ii$     iii::::iiiIii
+        .--.          .':::::::::::::$$:::$                                    $$$b::::::::iii$      ii::::iiiIii
+      /iiiii\_      .ii!!!!!"-:OOOOOO.::::$                                    $ii$!!::::::ii!$      ii::::iiIii
+     !ii/""\ii\     .iii!!ii'   'OOOOO":::d$                                    $iii$i!!::::ii!$      ii::::iiIii
+  ___!ii__..!i:'--'iii!ii'      '::::::::'                                     '.iii!!!::::ii!i\     ii::::iIii
+.iii!!!!!!:::::::::::!i'         '--' '-'                                       !iiii!!!:::iii!i\    ii::::iiii
+iii""$$"""!!!iiiii:!!!i                                                          'iiii!!!::::i!!ii   ii::::iiii
+$$'  $' .!!!!i""i""!!!!i                                                          \iiiiii::::i!!ii   ii::::iiii
+$$     .i!!'        ;!!!.                                                          \ii!Mi::::iiii'   ii::::iiii
+ '.   iii'           '!!!!.                                                         $$$Mii::::iii   .ii:::iiiii
+      iii             !!!!;                                                         '$$Mii::::Mii   ii::::iiii'
+      iii             '!!!                                                           $MMii::::Mii   ii::::iiii
+      '$$              !!!                                                          .$M$i:::::Mii   ii::::iii'
+       ":             d$$'                                                          !iiii:::::Mii.  i:::::iii
+        '             $P'                          _.II;                         .iiiii::::::::Iii  i:::::iii
+                      :'                        .:::iII%%                     .iiiiiii::::::::iIii .i:::::ii'
+                                            _.-'::::iii!'               __..iiiiii:::::::::::iiiI' ii:::::ii
+                                        .$$':::::%%iiii'          ...:::$$$$IIIIii:::::IIIiiiiii" .ii:::::I'
+                                       d$!:::::%"%::!'        .:::::::::::::::::::IIIIIiiii!''''  ii::::iII
+                                   ...d$$$%%%%" %::!'    _.$$$IIIIII:::::::::IIIIIiiiii!'        .ii:::iiI'
+                                .ii:::$Piii.. .%:.!!.iIIIIII:::::::IIIIIIIIIiiiiii$$$'           iii:::iII
+                             .!::::ii:$iiiii$$!::!$'iiiiiiMMMMMMMiiiiiiii''''"""""''             ii:::iiII
+                           d$ii::::i''!'iii$$$:::$iiiiiiiiiiiii''                               .ii::iiiI'
+                           $$$$:::'   '    "$$:::$iiiiiiii'                                     iii:iiiI'
+                          d$$$'             $$.:::::$i'                                        .ii::iiii
+                          $$P'               "!!:::::'.                                        iii:iiii'
+                          $$                  !!::.::!!!!.                                    .ii::iiii
+                          '$                  '$:::%%%!!!!!..                                 iii:iiii'
+                            '                  '$$::\ "%$!!!!                                .iiiiiii'
+                                                 $:$%%%%!!!!!                               .iiiiiiii
+                                      .         .$%%:::!!$$$'                               iiiiiiii'
+                                       '..__.$!!!::::%%"                                   .iiiiiii'
+                                         "$$$$!!$$$%%"                                    .iiiiiiii
+                                    '.         /::::!                                    .iiiiiiii'
+                                      $$b._.ii::::::"                                   .iiiiiiii'
+                                       '$$$$biiiP'                                     .iiiiiiii'
+                                          '"''                                        .iiiiiiii'
+                                                                                     .iiiiiiii'
+                                                                                    .iiiiiii'
+                                                                                   .iiiiii'
+                                                                                  .iiiii'
+                                                                                 .8iiii'
+                                                                                .8iiii'
+                                                                              .88iiii'
+                                                                             .888iii
+                                                                            .88iii'
+                                                                          .8888ii
+                                                                        .8888ii'
+                                                                       .8888i'
+                                                                     .88888'
+                                                                   .88888'
+                                                                  .888888
+                                                                  888888
+                                                                  88888
+                                                                  88888
+                                                                  88888
+                                                                  88888
+                                                                  8888$
+                                                                   88$$
+                                                                   88$$
+                                                                    '8$.
+                                                                     $$$.
+                                                                      '$$.
+                                                                        '$;
+                                                                          '!.
+                                                                            ''.
+                                                                               '.
+                                                                                 '-._</pre><div class="beam"></div></div>
+      <div class="cap"><span>sigil.txt</span><span id="clock">--:--:--</span></div>
+    </div>
+    <div class="panel spec">
+      <div class="ph"><h2>spec</h2></div>
+      <div class="pb">
+        <pre id="specPre"></pre>
+        <p>Dòng nào trong note trùng dạng marker sẽ được thêm một dấu <span style="color:var(--cy)">\</span> ở đầu khi gộp, và tự bỏ khi tách. Nên note chứa gì cũng tách ra đúng từng byte.</p>
+      </div>
+    </div>
+  </aside>
+</div>
+<footer><b>●</b> chạy 100% trong trình duyệt · không upload</footer>
+<div class="veil" aria-hidden="true"><div><div class="glyph">[ ⇣ ]</div><b id="veilText">Thả vào đây</b></div></div>
+<div id="toasts" aria-live="polite"></div>
+
+<script>
+/* ZettelMerge core — pure functions, no DOM. Shared by the page and the tests. */
+(function (root) {
+  'use strict';
+
+  const encAttr = s => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const decAttr = s => s.replace(/&(quot|amp);/g, (_, e) => (e === 'quot' ? '"' : '&'));
+
+  // Each style: how a note is opened/closed, and which content lines could be
+  // mistaken for a marker (those get one extra leading backslash on merge).
+  const STYLES = {
+    xml: {
+      begin: p => '<note path="' + encAttr(p) + '">',
+      end: () => '</note>',
+      beginRe: /^<note\s+path="([^"]*)"[^>]*>[ \t]*$/,
+      endRe: /^<\/note>[ \t]*$/,
+      danger: /^\\*<\/?note(?=[\s>]|$)/,
+      decode: decAttr,
+      desc: 'every note is wrapped as <note path="folder/Title.md"> … </note>.'
+    },
+    banner: {
+      begin: p => '===== BEGIN FILE: ' + p + ' =====',
+      end: p => '===== END FILE: ' + p + ' =====',
+      beginRe: /^={5} BEGIN FILE: (.+?) ={5}[ \t]*$/,
+      endRe: /^={5} END FILE\b.*={5}[ \t]*$/,
+      danger: /^\\*={5} (?:BEGIN|END) FILE\b/,
+      decode: s => s,
+      desc: 'every note sits between a "===== BEGIN FILE: path =====" line and an "===== END FILE: path =====" line.'
+    }
+  };
+  const STYLE_ORDER = ['xml', 'banner'];
+
+  const normalize = s => String(s).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+
+  function stripFrontmatter(s) {
+    return s.replace(/^---[ \t]*\n(?:[\s\S]*?\n)?(?:---|\.\.\.)[ \t]*(?:\n|$)/, '');
+  }
+
+  const escapeLine = (st, line) => (st.danger.test(line) ? '\\' + line : line);
+  const unescapeLine = (st, line) => (line.charCodeAt(0) === 92 && st.danger.test(line) ? line.slice(1) : line);
+
+  function commonRoot(paths) {
+    if (!paths.length) return '';
+    const first = paths[0].split('/')[0];
+    for (const p of paths) {
+      const segs = p.split('/');
+      if (segs.length < 2 || segs[0] !== first) return '';
+    }
+    return first;
+  }
+
+  /** Body of one note as it will appear in the merged file (before escaping). */
+  function prepareBody(content, opts) {
+    let body = normalize(content);
+    if (opts && opts.stripFrontmatter) body = stripFrontmatter(body);
+    return body;
+  }
+
+  /**
+   * notes: [{path, content}] — path is relative ("Folder/Title.md").
+   * opts: {style, header, index, stripFrontmatter, vault, date}
+   */
+  function merge(notes, opts) {
+    const o = Object.assign({ style: 'xml', header: true, index: true }, opts || {});
+    const st = STYLES[o.style] || STYLES.xml;
+    let escaped = 0;
+    const blocks = notes.map(n => {
+      const body = prepareBody(n.content, o)
+        .split('\n')
+        .map(line => {
+          const e = escapeLine(st, line);
+          if (e !== line) escaped++;
+          return e;
+        })
+        .join('\n');
+      return st.begin(n.path) + '\n' + body + '\n' + st.end(n.path);
+    });
+
+    const head = [];
+    if (o.header) {
+      head.push('# Vault: ' + (o.vault || 'notes') + ' — ' + notes.length + ' note' + (notes.length === 1 ? '' : 's'));
+      head.push('> Merged by ZettelMerge' + (o.date ? ' on ' + o.date : '') + '. Format: ' + st.desc);
+      head.push('> A note\'s path is its file path in the vault; the file name without the extension is the note title that [[wikilinks]] point to.');
+      if (escaped) head.push('> Inside a note, a line starting with a backslash followed by a marker is literal text (the backslash was added so it is not read as a marker).');
+    }
+    if (o.index && notes.length) {
+      if (head.length) head.push('');
+      head.push('## Index');
+      for (const n of notes) head.push('- ' + n.path);
+    }
+    const text = (head.length ? head.join('\n') + '\n\n' : '') + blocks.join('\n\n') + (blocks.length ? '\n' : '');
+    return { text, escaped };
+  }
+
+  /** Parse a merged file back into notes. Accepts both styles. */
+  function split(input) {
+    const lines = normalize(input).split('\n');
+    const notes = [];
+    const warnings = [];
+    let outside = 0;
+    let cur = null;
+    const styles = new Set();
+
+    const close = (implicit) => {
+      if (implicit) {
+        while (cur.lines.length && cur.lines[cur.lines.length - 1] === '') cur.lines.pop();
+      }
+      notes.push({ path: cur.path, content: cur.lines.join('\n'), line: cur.line });
+      cur = null;
+    };
+    const tryBegin = (line, i) => {
+      for (const id of STYLE_ORDER) {
+        const m = STYLES[id].beginRe.exec(line);
+        if (m) {
+          styles.add(id);
+          cur = { st: STYLES[id], path: STYLES[id].decode(m[1]).trim(), lines: [], line: i + 1 };
+          return true;
+        }
+      }
+      return false;
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!cur) {
+        if (!tryBegin(line, i) && line.trim()) outside++;
+        continue;
+      }
+      if (cur.st.endRe.test(line)) { close(false); continue; }
+      if (cur.st.beginRe.test(line)) {
+        warnings.push('Note "' + cur.path + '" (dòng ' + cur.line + ') thiếu marker đóng — tự đóng trước dòng ' + (i + 1) + '.');
+        close(true);
+        tryBegin(line, i);
+        continue;
+      }
+      cur.lines.push(unescapeLine(cur.st, line));
+    }
+    if (cur) {
+      warnings.push('Note "' + cur.path + '" (dòng ' + cur.line + ') thiếu marker đóng ở cuối file — lấy tới hết file.');
+      close(true);
+    }
+
+    const seen = new Map();
+    for (const n of notes) seen.set(n.path, (seen.get(n.path) || 0) + 1);
+    for (const [p, c] of seen) if (c > 1) warnings.push('Path "' + p + '" xuất hiện ' + c + ' lần — khi xuất ZIP sẽ đánh số (2), (3)…');
+    for (const n of notes) if (!n.path) warnings.push('Có note ở dòng ' + n.line + ' không có path — đặt tên "untitled.md".');
+
+    return { notes, warnings, outside, styles: [...styles] };
+  }
+
+  /** Make a path safe for a ZIP / any OS. */
+  function safePath(p) {
+    let s = String(p || '')
+      .replace(/\\/g, '/')
+      .split('/')
+      .map(seg => seg.replace(/[<>:"|?*\x00-\x1f]/g, '_').trim().replace(/[. ]+$/, ''))
+      .filter(seg => seg && seg !== '.' && seg !== '..')
+      .join('/');
+    if (!s) s = 'untitled';
+    if (!/\.[A-Za-z0-9]{1,10}$/.test(s)) s += '.md';
+    return s;
+  }
+
+  function uniquePaths(paths) {
+    const used = new Set();
+    return paths.map(p => {
+      let s = safePath(p);
+      if (used.has(s.toLowerCase())) {
+        const m = /^(.*?)(\.[A-Za-z0-9]{1,10})$/.exec(s);
+        let k = 2, cand;
+        do { cand = m[1] + ' (' + k + ')' + m[2]; k++; } while (used.has(cand.toLowerCase()));
+        s = cand;
+      }
+      used.add(s.toLowerCase());
+      return s;
+    });
+  }
+
+  // ---- ZIP (store, no compression), UTF-8 names ----
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  /** files: [{path, text}] → Uint8Array of a .zip */
+  function zip(files, when) {
+    if (files.length > 65535) throw new Error('Quá 65535 file cho một ZIP.');
+    const enc = new TextEncoder();
+    const d = when || new Date();
+    const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const date = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    const entries = files.map(f => {
+      const name = enc.encode(f.path);
+      const data = enc.encode(f.text);
+      return { name, data, crc: crc32(data) };
+    });
+    let size = 22;
+    for (const e of entries) size += 30 + e.name.length + e.data.length + 46 + e.name.length;
+    if (size > 0xffffffff) throw new Error('ZIP quá 4 GB.');
+    const out = new Uint8Array(size);
+    const dv = new DataView(out.buffer);
+    let p = 0;
+    const u16 = v => { dv.setUint16(p, v, true); p += 2; };
+    const u32 = v => { dv.setUint32(p, v >>> 0, true); p += 4; };
+    for (const e of entries) {
+      e.offset = p;
+      u32(0x04034b50); u16(20); u16(0x0800); u16(0); u16(time); u16(date);
+      u32(e.crc); u32(e.data.length); u32(e.data.length); u16(e.name.length); u16(0);
+      out.set(e.name, p); p += e.name.length;
+      out.set(e.data, p); p += e.data.length;
+    }
+    const cdStart = p;
+    for (const e of entries) {
+      u32(0x02014b50); u16(20); u16(20); u16(0x0800); u16(0); u16(time); u16(date);
+      u32(e.crc); u32(e.data.length); u32(e.data.length); u16(e.name.length);
+      u16(0); u16(0); u16(0); u16(0); u32(0); u32(e.offset);
+      out.set(e.name, p); p += e.name.length;
+    }
+    const cdSize = p - cdStart;
+    u32(0x06054b50); u16(0); u16(0); u16(entries.length); u16(entries.length);
+    u32(cdSize); u32(cdStart); u16(0);
+    return out;
+  }
+
+  function stats(text) {
+    let ascii = 0, other = 0, words = 0, inWord = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      if (c < 128) ascii++; else other++;
+      const ws = c === 32 || c === 10 || c === 9 || c === 13;
+      if (!ws && !inWord) words++;
+      inWord = !ws;
+    }
+    return { chars: text.length, words, tokens: Math.round(ascii / 4 + other / 1.6) };
+  }
+
+  const api = { STYLES, normalize, stripFrontmatter, prepareBody, commonRoot, merge, split, safePath, uniquePaths, crc32, zip, stats };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.ZM = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const fmt = n => n.toLocaleString('vi-VN');
+const kb = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+
+const DEF = { style: 'xml', header: true, index: true, hidden: true, txt: false, fm: false, outName: 'vault_merged.md' };
+const S = Object.assign({}, DEF, { files: [], filter: '', merged: '', undo: null });
+const SP = { notes: [], paths: [], sel: -1 };
+try { Object.assign(S, JSON.parse(localStorage.getItem('zm.opts') || '{}')); } catch (e) {}
+const saveOpts = () => { try { localStorage.setItem('zm.opts', JSON.stringify({ style: S.style, header: S.header, index: S.index, hidden: S.hidden, txt: S.txt, fm: S.fm, outName: S.outName })); } catch (e) {} };
+
+/* ---------- toast ---------- */
+function toast(msg, type, action) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (type === 'err' ? ' err' : '');
+  const span = document.createElement('span'); span.textContent = msg; t.appendChild(span);
+  if (action) { const b = document.createElement('button'); b.textContent = action.label; b.onclick = () => { action.fn(); t.remove(); }; t.appendChild(b); }
+  $('#toasts').appendChild(t);
+  setTimeout(() => t.remove(), action ? 6000 : 2800);
+}
+
+/* ---------- save / copy ---------- */
+const dlReady = (window.claude && typeof window.claude.use === 'function')
+  ? Promise.resolve(window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
+async function saveFile(filename, data) {
+  const dl = await dlReady;
+  if (dl) {
+    try { await dl.save({ filename, data }); toast('Đã lưu ' + filename); }
+    catch (e) {
+      const c = e && e.code;
+      if (c === 'declined') toast('Đã huỷ lưu file.');
+      else if (c === 'rate_limited') toast('Đang có hộp thoại lưu khác — thử lại sau.', 'err');
+      else toast('Không lưu được ở đây (' + (c || 'lỗi') + '). Dùng Copy nhé.', 'err');
+    }
+    return;
+  }
+  const blob = data instanceof Blob ? data : new Blob([data], { type: /\.zip$/i.test(filename) ? 'application/zip' : 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('Đã tải ' + filename);
+}
+async function copyText(text, what) {
+  try { await navigator.clipboard.writeText(text); toast('Đã copy ' + what + ' (' + fmt(text.length) + ' ký tự)'); return; } catch (e) {}
+  const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+  document.body.appendChild(ta); ta.select();
+  let ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+  ta.remove();
+  ok ? toast('Đã copy ' + what) : toast('Trình duyệt chặn copy — bôi đen rồi Ctrl+C.', 'err');
+}
+const mdName = (s, def) => { s = (s || '').trim().replace(/[\\/:*?"<>|]/g, '_') || def; return /\.(md|markdown|txt)$/i.test(s) ? s : s + '.md'; };
+
+/* ---------- ingest ---------- */
+function accept(path) {
+  const segs = path.split('/');
+  if (S.hidden && segs.some(s => s.startsWith('.'))) return false;
+  return S.txt ? /\.(md|markdown|txt)$/i.test(path) : /\.(md|markdown)$/i.test(path);
+}
+async function ingest(entries) { // [{file, path}]
+  const ok = entries.filter(e => accept(e.path));
+  const skipped = entries.length - ok.length;
+  if (!ok.length) { toast('Không đọc được file .md nào' + (skipped ? ' (bỏ qua ' + skipped + ' mục)' : '') + '. Nếu kéo folder không ăn, bấm “+ Folder vault”.', 'err'); return; }
+  const res = await Promise.allSettled(ok.map(e => e.file.text().then(content => ({ path: e.path, content, size: e.file.size }))));
+  const got = res.filter(r => r.status === 'fulfilled').map(r => r.value).sort((a, b) => coll.compare(a.path, b.path));
+  const failed = res.length - got.length;
+  const idx = new Map(S.files.map((f, i) => [f.path, i]));
+  let added = 0, updated = 0;
+  for (const f of got) {
+    if (idx.has(f.path)) { S.files[idx.get(f.path)] = f; updated++; }
+    else { idx.set(f.path, S.files.length); S.files.push(f); added++; }
+  }
+  renderMerge();
+  let m = 'Thêm ' + added + ' note';
+  if (updated) m += ', cập nhật ' + updated;
+  if (skipped) m += ', bỏ qua ' + skipped + ' file khác';
+  toast(m + '.');
+  if (failed) toast(failed + ' file đọc lỗi, đã bỏ.', 'err');
+}
+function walkEntry(entry, out) {
+  if (entry.isFile) return new Promise(res => entry.file(f => { out.push({ file: f, path: entry.fullPath.replace(/^\/+/, '') }); res(); }, () => res()));
+  if (entry.isDirectory) {
+    if (S.hidden && entry.name.startsWith('.')) return Promise.resolve();
+    const reader = entry.createReader();
+    return new Promise(res => {
+      const all = [];
+      const next = () => reader.readEntries(batch => {
+        if (!batch.length) Promise.all(all.map(e => walkEntry(e, out))).then(res);
+        else { all.push(...batch); next(); }
+      }, () => res());
+      next();
+    });
+  }
+  return Promise.resolve();
+}
+// DataTransfer is emptied once the drop handler returns: grab files and entries synchronously first.
+function grabDrop(dt) {
+  const files = [...(dt.files || [])];
+  let entries = [];
+  try {
+    entries = [...(dt.items || [])].filter(i => i.kind === 'file')
+      .map(i => (typeof i.webkitGetAsEntry === 'function' ? i.webkitGetAsEntry() : null)).filter(Boolean);
+  } catch (e) { entries = []; }
+  return { files, entries };
+}
+async function fromDrop(g) {
+  if (g.entries.length) {
+    const out = [];
+    try { await Promise.all(g.entries.map(e => walkEntry(e, out))); } catch (e) {}
+    if (out.length) return out;
+  }
+  return g.files.map(f => ({ file: f, path: f.name }));
+}
+const fromInput = list => [...list].map(f => ({ file: f, path: f.webkitRelativePath || f.name }));
+
+/* ---------- merge view ---------- */
+function outNotes() {
+  const root = ZM.commonRoot(S.files.map(f => f.path));
+  return { root, notes: S.files.map(f => ({ path: root ? f.path.slice(root.length + 1) : f.path, content: f.content })) };
+}
+function renderQueue() {
+  const n = S.files.length;
+  $('#qCount').textContent = n;
+  $('#sortAz').disabled = $('#sortZa').disabled = n < 2;
+  $('#clear').disabled = !n;
+  const q = $('#queue');
+  if (!n) { q.innerHTML = '<div class="empty"><div><b>queue trống</b>Thả folder vault vào ô phía trên, hoặc bấm “+ Folder vault”.</div></div>'; return; }
+  const root = ZM.commonRoot(S.files.map(f => f.path));
+  const f = S.filter.toLowerCase();
+  let html = '', shown = 0;
+  S.files.forEach((file, i) => {
+    const p = root ? file.path.slice(root.length + 1) : file.path;
+    if (f && !p.toLowerCase().includes(f)) return;
+    shown++;
+    const cut = p.lastIndexOf('/');
+    const dir = cut >= 0 ? p.slice(0, cut + 1) : '';
+    html += '<div class="it"><span class="n">' + (i + 1) + '</span><span class="p" title="' + esc(p) + '"><i>' + esc(dir) + '</i>' + esc(p.slice(cut + 1)) +
+      '<span class="s">' + kb(file.size) + '</span></span><span class="a">' +
+      '<button class="ib" data-act="up" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + ' aria-label="Lên">↑</button>' +
+      '<button class="ib" data-act="down" data-i="' + i + '"' + (i === n - 1 ? ' disabled' : '') + ' aria-label="Xuống">↓</button>' +
+      '<button class="ib x" data-act="rm" data-i="' + i + '" aria-label="Bỏ note">✕</button></span></div>';
+  });
+  q.innerHTML = html || '<div class="empty"><div><b>không khớp</b>Không note nào chứa “' + esc(S.filter) + '”.</div></div>';
+}
+function renderOutput() {
+  const { root, notes } = outNotes();
+  const opts = { style: S.style, header: S.header, index: S.index, stripFrontmatter: S.fm, vault: root || 'notes', date: new Date().toISOString().slice(0, 10) };
+  const text = notes.length ? ZM.merge(notes, opts).text : '';
+  S.merged = text;
+  $('#out').value = text;
+  $('#copyOut').disabled = $('#saveOut').disabled = !text;
+  const st = ZM.stats(text);
+  $('#stats').innerHTML = '<span><b>' + fmt(notes.length) + '</b> note</span><span><b>' + fmt(st.words) + '</b> từ</span><span><b>' + fmt(st.chars) + '</b> ký tự</span><span title="Ước lượng thô, tuỳ tokenizer của từng model">≈ <b>' + fmt(st.tokens) + '</b> token</span><span>' + kb(new Blob([text]).size) + '</span>';
+  // verify: split(merge(x)) must give back exactly x
+  const rt = $('#rt');
+  if (!notes.length) { rt.innerHTML = ''; return; }
+  const back = ZM.split(text).notes;
+  const same = back.length === notes.length && back.every((b, i) => b.path === notes[i].path.trim() && b.content === ZM.prepareBody(notes[i].content, opts));
+  rt.innerHTML = !same ? '<span class="pill err">✗ round-trip lệch</span>'
+    : S.fm ? '<span class="pill warn" title="Tách ra sẽ không còn frontmatter">⚠ tách lại được, mất frontmatter</span>'
+    : '<span class="pill ok" title="Đã thử tách ngược output này: khớp từng ký tự">✓ tách ngược khớp 100%</span>';
+}
+function renderSpec() {
+  $('#specPre').innerHTML = S.style === 'xml'
+    ? '<span class="m">&lt;note path="<span class="v">Hoá/Nguyên tử.md</span>"&gt;</span>\nnội dung note…\n<span class="m">&lt;/note&gt;</span>'
+    : '<span class="m">===== BEGIN FILE: <span class="v">Hoá/Nguyên tử.md</span> =====</span>\nnội dung note…\n<span class="m">===== END FILE: <span class="v">Hoá/Nguyên tử.md</span> =====</span>';
+}
+function syncOpts() {
+  document.querySelectorAll('#styleSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.style === S.style)));
+  $('#oHeader').checked = S.header; $('#oIndex').checked = S.index; $('#oHidden').checked = S.hidden;
+  $('#oTxt').checked = S.txt; $('#oFm').checked = S.fm; $('#outName').value = S.outName;
+  renderSpec();
+}
+function renderMerge() { renderQueue(); renderOutput(); }
+
+/* ---------- split view ---------- */
+let spTimer = 0;
+function parseSplit() {
+  const text = $('#spIn').value;
+  const r = text.trim() ? ZM.split(text) : { notes: [], warnings: [], outside: 0, styles: [] };
+  SP.notes = r.notes;
+  SP.paths = ZM.uniquePaths(r.notes.map(n => n.path));
+  SP.sel = r.notes.length ? Math.min(Math.max(SP.sel, 0), r.notes.length - 1) : -1;
+  $('#spCount').textContent = r.notes.length;
+  $('#saveZip').disabled = !r.notes.length;
+  const st = ZM.stats(text);
+  $('#spMeta').textContent = text ? fmt(st.chars) + ' ký tự' : '';
+  const styleName = { xml: '<note>', banner: '===== FILE =====' };
+  $('#spStats').innerHTML = !text.trim() ? '<span>chưa có gì để tách</span>'
+    : !r.notes.length ? '<span class="pill err">✗ không tìm thấy marker nào</span><span>cần dòng &lt;note path="…"&gt; hoặc ===== BEGIN FILE: … =====</span>'
+    : '<span class="pill ' + (r.warnings.length ? 'warn' : 'ok') + '">' + (r.warnings.length ? '⚠' : '✓') + ' ' + r.notes.length + ' note</span>' +
+      '<span>marker: <b>' + esc(r.styles.map(s => styleName[s]).join(' + ')) + '</b></span>' +
+      (r.outside ? '<span title="Header, mục lục hoặc text nằm ngoài mọi note — không thuộc note nào nên bỏ qua">bỏ qua <b>' + r.outside + '</b> dòng ngoài note</span>' : '');
+  $('#spWarn').innerHTML = r.warnings.map(w => '<li>' + esc(w) + '</li>').join('');
+  renderSpList();
+}
+function renderSpList() {
+  const l = $('#spList');
+  if (!SP.notes.length) { l.innerHTML = '<div class="empty" style="min-height:120px"><div><b>chưa có note</b>Nạp file tổng hoặc dán text vào ô input.</div></div>'; }
+  else l.innerHTML = SP.notes.map((n, i) => {
+    const p = SP.paths[i], cut = p.lastIndexOf('/');
+    return '<div class="it click' + (i === SP.sel ? ' sel' : '') + '" data-i="' + i + '" role="button" tabindex="0"><span class="n">' + (i + 1) + '</span><span class="p" title="' + esc(p) + '"><i>' + esc(p.slice(0, cut + 1)) + '</i>' + esc(p.slice(cut + 1)) + '<span class="s">' + fmt(n.content ? n.content.split('\n').length : 0) + ' dòng · ' + kb(new Blob([n.content]).size) + '</span></span></div>';
+  }).join('');
+  const n = SP.notes[SP.sel];
+  $('#spSelName').textContent = n ? SP.paths[SP.sel] : 'preview';
+  $('#spView').textContent = n ? (n.content || '(note rỗng)') : '';
+  $('#copyNote').disabled = $('#saveNote').disabled = !n;
+}
+
+/* ---------- events: merge ---------- */
+$('#pickFiles').onclick = () => $('#inFiles').click();
+$('#pickFolder').onclick = () => $('#inFolder').click();
+$('#inFiles').onchange = e => { if (e.target.files.length) ingest(fromInput(e.target.files)); e.target.value = ''; };
+$('#inFolder').onchange = e => { if (e.target.files.length) ingest(fromInput(e.target.files)); e.target.value = ''; };
+// The whole window is the drop target; a full-screen veil shows while files are dragged over.
+const isSplit = () => !$('#split').classList.contains('hidden');
+const hasFiles = e => !!(e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files'));
+let dragDepth = 0;
+const endDrag = () => { dragDepth = 0; document.body.classList.remove('dragging'); };
+window.addEventListener('dragenter', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  if (dragDepth++ === 0) {
+    $('#veilText').textContent = isSplit() ? 'Thả file tổng để tách' : 'Thả folder vault / file .md';
+    document.body.classList.add('dragging');
+  }
+});
+window.addEventListener('dragover', e => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+window.addEventListener('dragleave', e => { if (!hasFiles(e)) return; if (--dragDepth <= 0) endDrag(); });
+window.addEventListener('drop', e => {
+  if (!hasFiles(e)) { endDrag(); return; }
+  e.preventDefault();
+  endDrag();
+  const g = grabDrop(e.dataTransfer);
+  if (isSplit()) { const f = g.files.find(f => f.size > 0) || g.files[0]; if (f) loadMerged(f); else toast('Không nhận được file nào.', 'err'); return; }
+  fromDrop(g).then(ingest);
+});
+window.addEventListener('blur', endDrag);
+const pickOnClick = (zone, input) => {
+  zone.addEventListener('click', e => { if (!e.target.closest('button')) input.click(); });
+  zone.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === zone) { e.preventDefault(); input.click(); } });
+};
+pickOnClick($('#drop'), $('#inFolder'));
+pickOnClick($('#drop2'), $('#inMerged'));
+
+$('#queue').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const i = +b.dataset.i, F = S.files;
+  if (b.dataset.act === 'up' && i > 0) [F[i - 1], F[i]] = [F[i], F[i - 1]];
+  else if (b.dataset.act === 'down' && i < F.length - 1) [F[i + 1], F[i]] = [F[i], F[i + 1]];
+  else if (b.dataset.act === 'rm') {
+    const [gone] = F.splice(i, 1);
+    toast('Đã bỏ ' + gone.path.split('/').pop(), '', { label: 'Hoàn tác', fn: () => { S.files.splice(Math.min(i, S.files.length), 0, gone); renderMerge(); } });
+  }
+  renderMerge();
+});
+$('#sortAz').onclick = () => { S.files.sort((a, b) => coll.compare(a.path, b.path)); renderMerge(); };
+$('#sortZa').onclick = () => { S.files.sort((a, b) => coll.compare(b.path, a.path)); renderMerge(); };
+$('#clear').onclick = () => {
+  const prev = S.files; S.files = []; renderMerge();
+  toast('Đã xoá ' + prev.length + ' note.', '', { label: 'Hoàn tác', fn: () => { S.files = prev.concat(S.files); renderMerge(); } });
+};
+$('#filter').oninput = e => { S.filter = e.target.value.trim(); renderQueue(); };
+$('#styleSeg').onclick = e => { const b = e.target.closest('button[data-style]'); if (!b) return; S.style = b.dataset.style; syncOpts(); saveOpts(); renderOutput(); };
+[['#oHeader', 'header'], ['#oIndex', 'index'], ['#oFm', 'fm']].forEach(([id, k]) => $(id).onchange = e => { S[k] = e.target.checked; saveOpts(); renderOutput(); });
+[['#oHidden', 'hidden'], ['#oTxt', 'txt']].forEach(([id, k]) => $(id).onchange = e => { S[k] = e.target.checked; saveOpts(); toast('Áp dụng cho lần nạp file tiếp theo.'); });
+$('#outName').oninput = e => { S.outName = e.target.value; saveOpts(); };
+$('#resetOpts').onclick = () => { Object.assign(S, DEF); syncOpts(); saveOpts(); renderOutput(); toast('Đã reset format.'); };
+$('#copyOut').onclick = () => copyText(S.merged, 'file tổng');
+$('#saveOut').onclick = () => saveFile(mdName(S.outName, 'vault_merged.md'), S.merged);
+
+
+/* ---------- events: split ---------- */
+$('#pickMerged').onclick = () => $('#inMerged').click();
+async function loadMerged(file) {
+  try { $('#spIn').value = await file.text(); SP.sel = 0; parseSplit(); toast('Đã nạp ' + file.name); }
+  catch (e) { toast('Không đọc được ' + file.name, 'err'); }
+}
+$('#inMerged').onchange = e => { const f = e.target.files[0]; if (f) loadMerged(f); e.target.value = ''; };
+$('#spIn').addEventListener('input', () => { clearTimeout(spTimer); spTimer = setTimeout(parseSplit, 250); });
+$('#fromMerge').onclick = () => {
+  if (!S.merged) { toast('Bên MERGE chưa có output.', 'err'); return; }
+  $('#spIn').value = S.merged; SP.sel = 0; parseSplit();
+};
+$('#clearSplit').onclick = () => { $('#spIn').value = ''; SP.sel = -1; parseSplit(); };
+$('#spList').addEventListener('click', e => { const r = e.target.closest('[data-i]'); if (r) { SP.sel = +r.dataset.i; renderSpList(); } });
+$('#spList').addEventListener('keydown', e => {
+  if (!SP.notes.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); SP.sel = Math.max(0, Math.min(SP.notes.length - 1, SP.sel + (e.key === 'ArrowDown' ? 1 : -1))); renderSpList();
+    const el = $('#spList [data-i="' + SP.sel + '"]'); if (el) { el.focus(); el.scrollIntoView({ block: 'nearest' }); }
+  } else if (e.key === 'Enter' || e.key === ' ') { const r = e.target.closest('[data-i]'); if (r) { e.preventDefault(); SP.sel = +r.dataset.i; renderSpList(); } }
+});
+$('#copyNote').onclick = () => { const n = SP.notes[SP.sel]; if (n) copyText(n.content, 'note'); };
+$('#saveNote').onclick = () => { const n = SP.notes[SP.sel]; if (n) saveFile(mdName(SP.paths[SP.sel].split('/').pop(), 'note.md'), n.content || '\n'); };
+$('#saveZip').onclick = () => {
+  if (!SP.notes.length) return;
+  try {
+    const bytes = ZM.zip(SP.notes.map((n, i) => ({ path: SP.paths[i], text: n.content })));
+    const base = ($('#outName').value || 'vault').replace(/\.(md|markdown|txt)$/i, '').replace(/[\\/:*?"<>|]/g, '_').trim() || 'vault';
+    saveFile(base + '_split.zip', new Blob([bytes], { type: 'application/zip' }));
+  } catch (e) { toast(e.message || 'Tạo ZIP lỗi.', 'err'); }
+};
+
+/* ---------- tabs ---------- */
+function setMode(m) {
+  const isSplit = m === 'split';
+  $('#merge').classList.toggle('hidden', isSplit); $('#split').classList.toggle('hidden', !isSplit);
+  $('#tab-merge').setAttribute('aria-selected', String(!isSplit)); $('#tab-split').setAttribute('aria-selected', String(isSplit));
+  if (location.hash !== '#' + m) history.replaceState(null, '', '#' + m);
+}
+$('#tab-merge').onclick = () => setMode('merge');
+$('#tab-split').onclick = () => setMode('split');
+window.addEventListener('hashchange', () => setMode(location.hash === '#split' ? 'split' : 'merge'));
+
+/* ---------- sigil ---------- */
+const art = $('#art'), box = $('#artBox');
+function fitArt() {
+  art.style.fontSize = '10px';
+  const w = art.scrollWidth, avail = box.clientWidth;
+  if (w && avail) art.style.fontSize = Math.max(2, Math.min(7, 10 * avail / w)).toFixed(3) + 'px';
+}
+const artRO = new ResizeObserver(fitArt); artRO.observe(box);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitArt);
+const tick = () => { $('#clock').textContent = new Date().toLocaleTimeString('vi-VN', { hour12: false }); };
+tick(); setInterval(tick, 1000);
+
+/* ---------- init ---------- */
+syncOpts();
+renderMerge();
+parseSplit();
+setMode(location.hash === '#split' ? 'split' : 'merge');
+}
+</script>
+</body>
+</html>
